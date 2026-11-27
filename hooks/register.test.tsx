@@ -13,7 +13,7 @@ const COMMAND = {
 const serverOf = (pages: number) => (_: unknown, e: unknown) => {
   const argv = (e as { argv?: readonly string[] }).argv ?? []
   const url = argv[argv.length - 1] ?? ''
-  if (url.includes('/api/ping')) return ran(JSON.stringify({ ok: true, version: 3, pages }))
+  if (url.includes('/api/ping')) return ran(JSON.stringify({ ok: true, version: 4, pages }))
   if (url.endsWith('/api/add')) return ran(JSON.stringify({ opened: ['/pics/a.png'], failed: [] }))
 
   return ran('')

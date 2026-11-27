@@ -9,7 +9,7 @@ import type { EngineInterface, Register } from 'claude-code'
 type Engine = EngineInterface
 type Server = { port: number; token: string }
 // What scripts/server.py calls itself: a server of another version is replaced.
-const VERSION = 3
+const VERSION = 4
 
 const session = atom({ plugin: 'markup', key: 'session' } as const, '')
 
@@ -135,7 +135,7 @@ const open = async ($: Engine, paths: readonly string[], replaces?: string): Pro
   watch($)
   let text = 'Markup is open.'
   if (paths.length > 0) {
-    const done = parse((await curl($, srv, '/api/add', { paths, ...(replaces === undefined ? {} : { replaces }) })).stdout)
+    const done = parse((await curl($, srv, '/api/add', { session: key, paths, ...(replaces === undefined ? {} : { replaces }) })).stdout)
     const opened = Array.isArray(done.opened) ? done.opened.length : 0
     const failed = Array.isArray(done.failed) ? done.failed.filter((p): p is string => typeof p === 'string') : []
     text =
@@ -249,7 +249,7 @@ export const register: Register = on => {
     if (word === 'shot' || word === 'screenshot') return { text: await grab($, 'shot') }
     if (word === 'clear') {
       const srv = await running($)
-      if (srv !== undefined) await curl($, srv, '/api/clear', {})
+      if (srv !== undefined) await curl($, srv, '/api/clear', { session: await read($, session) })
 
       return { text: 'Markup cleared.' }
     }
@@ -278,7 +278,7 @@ export const register: Register = on => {
     const { image, marks } = e as unknown as { image?: unknown; marks?: unknown }
     const srv = await running($)
     if (srv === undefined) return { result: 'Markup is not open.' }
-    const done = parse((await curl($, srv, '/api/resolve', { image, marks })).stdout)
+    const done = parse((await curl($, srv, '/api/resolve', { session: await read($, session), image, marks })).stdout)
     const count = typeof done.count === 'number' ? done.count : 0
 
     return { result: count === 0 ? 'No mark of that number is open in Markup.' : `Marked ${count} mark${count === 1 ? '' : 's'} in Markup.` }

@@ -5,6 +5,7 @@ A Claude Code mod for the desktop app: mark up images in a pane beside the chat 
 ## Use
 
 - `/markup <image or folder paths>` opens images on the canvas. `/markup paste` takes the clipboard image, `/markup shot` a region screenshot, `/markup clear` empties it. Sending an image in chat with the single word `markup` opens it too, and you can paste or drop images straight onto the canvas.
+- Each chat has a canvas of its own: its images, marks and Claude's verdicts are separate from other chats', and what you send goes back to the chat whose canvas you sent it from.
 - The canvas is a page in the Claude app's built-in browser pane. A mod cannot open that pane itself, so the first time Claude is asked to open it; after that it stays open and new images appear as tabs.
 - Zoom and pan as in an image editor: pinch, or scroll with `Cmd` held, zooms at the pointer; two-finger scroll, `Space`-drag or middle-drag pans; `Cmd+0` fits.
 - Draw: pen `P`, highlight `H`, line `L`, arrow `A`, box `R`, ellipse `E`, text `T`, numbered pin with a note `N`, callout `C` (drag from the label to what it points at). Hold `Shift` for straight lines and squares. `1-8` pick a colour, `[ ]` the thickness.

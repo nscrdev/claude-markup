@@ -117,7 +117,8 @@ const params = new URLSearchParams(location.search)
 const TOKEN = params.get('t') || ''
 const SESSION = params.get('s') || 'any'
 const $ = id => document.getElementById(id)
-const api = (path, init = {}) => fetch(path, { ...init, headers: { 'X-Token': TOKEN, ...(init.headers || {}) } })
+// Every call names this chat's canvas, so each chat sees its own images.
+const api = (path, init = {}) => fetch(path + (path.includes('?') ? '&' : '?') + 's=' + encodeURIComponent(SESSION), { ...init, headers: { 'X-Token': TOKEN, ...(init.headers || {}) } })
 
 const COLORS = [['red', '#ff3b30'], ['orange', '#ff9500'], ['yellow', '#ffd60a'], ['green', '#34c759'], ['blue', '#0a84ff'], ['purple', '#bf5af2'], ['white', '#ffffff'], ['black', '#111111']]
 const TOOLS = [
@@ -149,8 +150,10 @@ const canvas = $('view'), ctx = canvas.getContext('2d')
 const doc = () => (active ? docs[active] : null)
 
 // ---- persistence of marks per image, so a reload keeps them
-const save = d => { try { localStorage.setItem('markup:' + d.id, JSON.stringify({ shapes: d.shapes, crop: d.crop, nextId: d.nextId, v: d.v })) } catch {} }
-const restore = (id, v) => { try { const k = JSON.parse(localStorage.getItem('markup:' + id) || 'null'); return k && k.v === v ? k : null } catch { return null } }
+// Kept per chat: the same image open in two chats has two sets of marks.
+const slot = id => `markup:${SESSION}:${id}`
+const save = d => { try { localStorage.setItem(slot(d.id), JSON.stringify({ shapes: d.shapes, crop: d.crop, nextId: d.nextId, v: d.v })) } catch {} }
+const restore = (id, v) => { try { const k = JSON.parse(localStorage.getItem(slot(id)) || localStorage.getItem('markup:' + id) || 'null'); return k && k.v === v ? k : null } catch { return null } }
 
 // ---- geometry and drawing, in the image's own pixels
 const unit = d => Math.max(d.w, d.h) / 500
@@ -461,7 +464,7 @@ function renderTabs() {
     const name = document.createElement('button'); name.textContent = im.name.length > 30 ? im.name.slice(0, 28) + '…' : im.name; name.onclick = () => activate(im.id); b.append(name)
     if (d && d.shapes.length) { const c = document.createElement('span'); c.className = 'count'; c.textContent = d.shapes.length; b.append(c) }
     const x = document.createElement('button'); x.className = 'x'; x.textContent = '×'; x.title = 'Remove from Markup'
-    x.onclick = () => { localStorage.removeItem('markup:' + im.id); api('/api/remove', { method: 'POST', body: JSON.stringify({ id: im.id }) }).then(poll) }
+    x.onclick = () => { localStorage.removeItem(slot(im.id)); localStorage.removeItem('markup:' + im.id); api('/api/remove', { method: 'POST', body: JSON.stringify({ id: im.id }) }).then(poll) }
     b.append(x); box.append(b)
   }
   const cur = images.find(x => x.id === active)
@@ -512,12 +515,12 @@ function load(im) {
       d.snapshot = snap(d); docs[im.id] = d; done()
     }
     img.onerror = () => done()
-    img.src = `/img/${im.id}?t=${encodeURIComponent(TOKEN)}&v=${im.v}`
+    img.src = `/img/${im.id}?t=${encodeURIComponent(TOKEN)}&s=${encodeURIComponent(SESSION)}&v=${im.v}`
   })
 }
 async function poll() {
   let state
-  try { state = await (await api('/api/state?s=' + encodeURIComponent(SESSION))).json() } catch { return }
+  try { state = await (await api('/api/state')).json() } catch { return }
   if (state.rev === rev) return
   rev = state.rev
   const fresh = state.images.filter(im => !docs[im.id] || docs[im.id].v !== im.v)
