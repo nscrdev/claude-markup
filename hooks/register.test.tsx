@@ -1,71 +1,53 @@
 import { expect, test } from 'claude-code/testing'
 
-const PANE = {
-  plugin: 'markup',
-  component: 'Pane',
-  requestId: 'markup',
-  props: {
-    title: 'Markup',
-    isFocused: false,
-    bodyColumns: 80,
-    placement: 'dock',
-    scroll: { offset: 0, bodyRows: 40 },
-    view: {},
-  },
-} as const
-
 const ran = (stdout: string) => ({
   value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
 })
+const COMMAND = {
+  command: 'markup',
+  origin: { kind: 'composer' },
+  presentation: { isFullscreen: true, columns: 200 },
+} as const
 
-test('an empty pane says how to add an image', async $ => {
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect((await ui.find({ type: 'Text', text: /No image yet/ }))?.text).toMatch(/markup/)
-  await ui.unmount()
+// Stands in for the canvas server: `pages` is how many canvases are on screen.
+const serverOf = (pages: number) => (_: unknown, e: unknown) => {
+  const argv = (e as { argv?: readonly string[] }).argv ?? []
+  const url = argv[argv.length - 1] ?? ''
+  if (url.includes('/api/ping')) return ran(JSON.stringify({ ok: true, version: 3, pages }))
+  if (url.endsWith('/api/add')) return ran(JSON.stringify({ opened: ['/pics/a.png'], failed: [] }))
+
+  return ran('')
+}
+
+test('with the canvas on screen, an image is added and nothing else is asked', async ($, on) => {
+  const prompts: string[] = []
+  on('command.register', () => ({ value: { command: 'markup' } }))
+  on('env.get', () => ({ value: '/home/me' }))
+  on('fs.read', () => ({ value: JSON.stringify({ port: 4000, token: 'tok' }) }))
+  on('fs.list', () => ({ value: [] }))
+  on('clock.every', () => ({ value: undefined }))
+  on('process.run', serverOf(1))
+  on('prompt.submit', (_, e) => {
+    prompts.push(e.text)
+
+    return { text: e.text }
+  })
+
+  const said = await $.command.run({ ...COMMAND, args: '/pics/a.png' })
+  expect(said.text).toBe('Opened 1 image in Markup.')
+  expect(prompts).toEqual([])
 })
 
-test('a pen stroke and a pin land on the picture, and a pin gets a note field', async ($, on) => {
+test('with no canvas on screen, Claude is asked to show it', async ($, on) => {
   on('command.register', () => ({ value: { command: 'markup' } }))
-  on('ui.open', () => ({ value: { isPlaced: true } }))
   on('env.get', () => ({ value: '/home/me' }))
-  on('store.get', () => ({ value: undefined }))
-  on('process.run', () => ran('/pics/a.png\t200\t100\t/data/prev/1-1.jpg\t200\t100\n'))
-  on('fs.read', () => ({ value: { base64: 'AAAA' } }))
+  on('fs.read', () => ({ value: JSON.stringify({ port: 4000, token: 'tok' }) }))
+  on('fs.list', () => ({ value: [] }))
+  on('clock.every', () => ({ value: undefined }))
+  on('process.run', serverOf(0))
+  on('clock.after', () => ({ value: undefined }))
 
-  const said = await $.command.run({
-    command: 'markup',
-    args: '/pics/a.png',
-    origin: { kind: 'composer' },
-    presentation: { isFullscreen: true, columns: 200 },
-  })
-  expect(said.text).toMatch(/Opened 1 image/)
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect(await ui.find({ key: 'tab-1-1' })).toBeDefined()
-
-  await ui.press({ key: 'calibration-skip' })
-  await ui.press({ key: 'tool-pen' })
-  await ui.pointer({ type: 'down', x: 2, y: 1, button: 'left', fine: { x: 2.25, y: 1.5 }, in: 'canvas' })
-  await ui.pointer({ type: 'move', x: 6, y: 3, button: 'left', fine: { x: 6.5, y: 3.25 }, in: 'canvas' })
-  await ui.pointer({ type: 'up', x: 9, y: 4, button: 'left', fine: { x: 9.75, y: 4.5 }, in: 'canvas' })
-  expect((await ui.find({ key: 'tab-1-1' }))?.text).toBe('a.png · 1')
-
-  await ui.press({ key: 'undo' })
-  expect((await ui.find({ key: 'tab-1-1' }))?.text).toBe('a.png')
-  await ui.press({ key: 'redo' })
-  await ui.press({ key: 'tool-pin' })
-  await ui.pointer({ type: 'down', x: 2, y: 1, button: 'left', in: 'canvas' })
-  await ui.pointer({ type: 'up', x: 2, y: 1, button: 'left', in: 'canvas' })
-  expect(await ui.find({ key: 'note-2' })).toBeDefined()
-  expect((await ui.find({ key: 'tab-1-1' }))?.text).toBe('a.png · 2')
-
-  // Moving the pin keeps both shapes, and is one step to undo.
-  await ui.press({ key: 'tool-move' })
-  await ui.pointer({ type: 'down', x: 2, y: 1, button: 'left', in: 'canvas' })
-  await ui.pointer({ type: 'up', x: 30, y: 10, button: 'left', in: 'canvas' })
-  expect((await ui.find({ key: 'tab-1-1' }))?.text).toBe('a.png · 2')
-  await ui.press({ key: 'undo' })
-  expect((await ui.find({ key: 'tab-1-1' }))?.text).toBe('a.png · 2')
-  await ui.press({ key: 'undo' })
-  expect((await ui.find({ key: 'tab-1-1' }))?.text).toBe('a.png · 1')
-  await ui.unmount()
+  const said = await $.command.run({ ...COMMAND, args: '/pics/a.png' })
+  expect(said.text).toMatch(/^Opened 1 image in Markup\. Asking Claude to show the canvas/)
+  expect(said.text).toMatch(/http:\/\/127\.0\.0\.1:4000\/\?t=tok&s=[a-z0-9]{12}/)
 })

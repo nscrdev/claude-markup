@@ -1,1 +1,1 @@
-{ "name": "markup", "version": "0.1.0", "description": "Mark up images in a pane beside the chat and send the annotations back to Claude", "types": "./types/index.d.ts" }
+{ "name": "markup", "version": "0.3.0", "description": "Mark up images on a canvas inside the Claude app and send the annotations back to Claude", "types": "./types/index.d.ts" }
