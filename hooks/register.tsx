@@ -11,7 +11,7 @@ const TITLE = 'Markup'
 const EMPTY: Doc = {
   images: [],
   active: 0,
-  tool: 'arrow',
+  tool: 'pen',
   color: '#ff3b30',
   size: 2,
   zoom: 100,
