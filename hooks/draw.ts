@@ -148,8 +148,45 @@ const open = (W: number, H: number, drawn: number): string =>
 export const pictureSvg = (jpegBase64: string, W: number, H: number, drawn: number): string =>
   `${open(W, H, drawn)}<image href="data:image/jpeg;base64,${jpegBase64}" width="${W}" height="${H}" preserveAspectRatio="none"/></svg>`
 
-export const overlaySvg = (shapes: readonly Shape[], W: number, H: number, drawn: number): string =>
-  `${open(W, H, drawn)}${shapesSvg(shapes, W, H)}</svg>`
+/** The number a text item goes by in the pane: its place among the texts. */
+export const textNumber = (shapes: readonly Shape[], id: number): number =>
+  shapes.filter(s => s.kind === 'text').findIndex(s => s.id === id) + 1
+
+// What only the pane shows: a numbered tag on each text, matching its field
+// under the picture, and a dashed frame round the item being edited.
+const guides = (shapes: readonly Shape[], W: number, H: number, focus: number): string =>
+  shapes
+    .map(s => {
+      if (s.kind !== 'text' && s.kind !== 'pin') return ''
+      const m = metrics(s, W, H)
+      const x = s.at[0] * W
+      const y = s.at[1] * H
+      let out = ''
+      let box: [number, number, number, number]
+      if (s.kind === 'text') {
+        const tag = `T${textNumber(shapes, s.id)}`
+        const fs = 9 * m.u
+        const w = fs * (0.75 * tag.length + 0.6)
+        const h = fs * 1.35
+        const top = y - m.fs - h
+        out +=
+          `<rect x="${f(x)}" y="${f(top)}" width="${f(w)}" height="${f(h)}" rx="${f(h * 0.25)}" fill="#111111" stroke="#ffffff" stroke-width="${f(m.u * 0.6)}"/>` +
+          `<text x="${f(x + w / 2)}" y="${f(top + h * 0.74)}" ${FONT} font-size="${f(fs)}" text-anchor="middle" fill="#ffffff">${tag}</text>`
+        const wide = Math.max(4, (s.text === '' ? 'Text' : s.text).length) * m.fs * 0.6
+        box = [x - m.fs * 0.3, y - m.fs * 1.1, wide + m.fs * 0.6, m.fs * 1.5]
+      } else {
+        box = [x - m.r * 1.6, y - m.r * 1.6, m.r * 3.2, m.r * 3.2]
+      }
+      if (s.id === focus) {
+        out += `<rect x="${f(box[0])}" y="${f(box[1])}" width="${f(box[2])}" height="${f(box[3])}" rx="${f(m.u * 2)}" fill="none" stroke="#ffffff" stroke-width="${f(m.u * 1.4)}" stroke-dasharray="${f(m.u * 4)} ${f(m.u * 3)}"/>`
+      }
+
+      return out
+    })
+    .join('')
+
+export const overlaySvg = (shapes: readonly Shape[], W: number, H: number, drawn: number, focus: number): string =>
+  `${open(W, H, drawn)}${shapesSvg(shapes, W, H)}${guides(shapes, W, H, focus)}</svg>`
 
 /** The two halves of the flattened file; the PNG's base64 goes between. */
 export const flatParts = (shapes: readonly Shape[], W: number, H: number): [string, string] => [

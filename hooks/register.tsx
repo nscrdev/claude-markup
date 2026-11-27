@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Doc, Img, Op, Pt, Shape, Tool } from '../types'
-import { COLORS, describe, flatParts, hitTest, overlaySvg, pictureSvg } from './draw'
+import { COLORS, describe, flatParts, hitTest, overlaySvg, pictureSvg, textNumber } from './draw'
 
 type Engine = EngineInterface
 
@@ -331,7 +331,7 @@ const saveNote = ($: Engine, id: number, text: string): Promise<unknown> => {
 
   return editActive($, img => ({
     img: { ...img, shapes: img.shapes.map(s => (s.id === id && (s.kind === 'text' || s.kind === 'pin') ? { ...s, text } : s)) },
-    d: { focus: 0 },
+    d: { focus: id },
   }))
 }
 
@@ -353,11 +353,13 @@ const flushDrafts = async ($: Engine): Promise<void> => {
   }))
 }
 
+const sendable = (img: Img): Shape[] => img.shapes.filter(s => s.kind !== 'text' || s.text.trim() !== '')
+
 const flatten = async ($: Engine, img: Img): Promise<string | undefined> => {
   const longest = Math.max(img.w, img.h)
   const max = longest > 2000 ? 2000 : 0
   const k = max > 0 ? max / longest : 1
-  const [head, tail] = flatParts(img.shapes, Math.round(img.w * k), Math.round(img.h * k))
+  const [head, tail] = flatParts(sendable(img), Math.round(img.w * k), Math.round(img.h * k))
   const stem = img.name.replace(/\.[^.]*$/, '').replace(/[^A-Za-z0-9._-]+/g, '-').slice(0, 60) || 'image'
   const base = `${await home($)}/out/${stem}-marked-${Date.now()}`
   await $.fs.write(`${base}.head`, head)
@@ -390,7 +392,7 @@ const send = async ($: Engine, mode: 'submit' | 'fill'): Promise<void> => {
       annotated === undefined
         ? '   annotated: (could not be rendered; go by the list)'
         : `   annotated: ${annotated}`,
-      ...img.shapes.map(s => `   - ${describe(s, img.w, img.h)}`),
+      ...sendable(img).map(s => `   - ${describe(s, img.w, img.h)}`),
     )
   }
   $.ui.status(undefined)
@@ -504,6 +506,13 @@ export const register: Register = on => {
     const said = saved.length > 0 ? await addPaths($, saved) : 'Markup could not read the image.'
 
     return isWord ? { drop: said } : next(e)
+  })
+
+  on('ui.focus', async ($, e, next) => {
+    const id = e.requestId === PANE && e.element?.startsWith('note-') === true ? Number(e.element.slice(5)) : 0
+    if (id > 0 && (await read($, doc)).focus !== id) await update($, doc, d => ({ ...d, focus: id }))
+
+    return next(e)
   })
 
   on('ui.message', async ($, e, next) => {
@@ -644,7 +653,7 @@ export const register: Register = on => {
           <Box position="relative">
             <Svg source={pictureSvg(picture, img.pw, img.ph, drawn)} alt={img.name} width={drawn} height={Math.round(tall)} />
             <Box position="absolute" top={0} left={0}>
-              <Svg source={overlaySvg(img.shapes, img.pw, img.ph, drawn)} alt={`${img.shapes.length} annotations`} width={drawn} height={Math.round(tall)} />
+              <Svg source={overlaySvg(img.shapes, img.pw, img.ph, drawn, d.focus)} alt={`${img.shapes.length} annotations`} width={drawn} height={Math.round(tall)} />
             </Box>
             <Box position="absolute" top={0} left={0} width={layerColumns} height={layerRows}>
               <Client key="canvas" module="./canvas.tsx" props={{ tool: isCalibrating ? 'rect' : d.tool, color: d.color, n, row: ch / cw, drawn }} width={layerColumns} height={layerRows} />
@@ -654,14 +663,15 @@ export const register: Register = on => {
         <Text dimColor>{HINT}</Text>
         {notes.map(s => (
           <Box flexDirection="row" gap={1} alignItems="center">
-            <Text color={s.color}>{s.kind === 'pin' ? `#${s.n}` : 'T'}</Text>
+            <Text color={s.color} bold={s.id === d.focus}>{`${s.id === d.focus ? '▶ ' : ''}${s.kind === 'pin' ? `Pin ${s.n}` : `T${textNumber(img.shapes, s.id)}`}`}</Text>
             <Input
               key={`note-${s.id}`}
               value={s.kind === 'pin' || s.kind === 'text' ? s.text : ''}
-              placeholder={s.kind === 'pin' ? 'Note for this pin, then Enter' : 'Text to show, then Enter'}
+              placeholder={s.kind === 'pin' ? `Note for pin ${s.n}, then Enter` : `Text for T${textNumber(img.shapes, s.id)}, then Enter`}
               {...(s.id === d.focus ? { autoFocus: true as const } : {})}
               onInput={value => {
                 drafts.set(s.id, value)
+                if (s.id !== d.focus) void update($, doc, x => (x.focus === s.id ? x : { ...x, focus: s.id }))
               }}
               onSubmit={value => void saveNote($, s.id, value)}
             />
