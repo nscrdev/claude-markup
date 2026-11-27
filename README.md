@@ -6,7 +6,7 @@ A Claude Code mod for the desktop app: mark up images in a pane beside the chat 
 
 - `/markup <image or folder paths>` opens images as tabs. `/markup paste` takes the clipboard image, `/markup shot` a region screenshot, `/markup clear` empties the pane.
 - Sending an image in chat with the single word `markup` opens it in the pane; so does any image sent while the pane is open.
-- Tools: pen, highlight, line, arrow, box, ellipse, text, numbered pins with notes, erase. Click the picture, then `P H L A R E T N X` pick a tool, `1-8` a colour, `[ ]` the size, `Cmd+Z` / `Shift+Cmd+Z` undo and redo.
+- Tools: pen, highlight, line, arrow, box, ellipse, text, numbered pins with notes, erase, and move (drag a shape to shift it). Click the picture, then `P H L A R E T N X V` pick a tool, `1-8` a colour, `[ ]` the size, `Cmd+Z` / `Shift+Cmd+Z` undo and redo.
 - **Send to Claude** flattens each marked image to a PNG under `~/.claude/markup/out/` and sends a message listing every mark with pixel coordinates in the original image.
 
 ## First run

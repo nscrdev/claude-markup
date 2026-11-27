@@ -11,6 +11,7 @@ export type Tool =
   | 'text'
   | 'pin'
   | 'erase'
+  | 'move'
 
 export type Shape =
   | { id: number; kind: 'pen' | 'marker'; color: string; size: number; pts: Pt[] }
@@ -21,6 +22,7 @@ export type Shape =
 export type Op =
   | { t: 'add'; shape: Shape }
   | { t: 'del'; items: { i: number; shape: Shape }[] }
+  | { t: 'move'; id: number; dx: number; dy: number }
 
 export type Img = {
   id: string

@@ -194,6 +194,24 @@ export const flatParts = (shapes: readonly Shape[], W: number, H: number): [stri
   `" width="${W}" height="${H}" preserveAspectRatio="none"/>${shapesSvg(shapes, W, H)}</svg>`,
 ]
 
+/** The shape shifted by a fraction of the picture on each axis. */
+export const translate = (s: Shape, dx: number, dy: number): Shape => {
+  const go = (p: Pt): Pt => [p[0] + dx, p[1] + dy]
+  switch (s.kind) {
+    case 'pen':
+    case 'marker':
+      return { ...s, pts: s.pts.map(go) }
+    case 'line':
+    case 'arrow':
+    case 'rect':
+    case 'ellipse':
+      return { ...s, a: go(s.a), b: go(s.b) }
+    case 'text':
+    case 'pin':
+      return { ...s, at: go(s.at) }
+  }
+}
+
 const segment = (px: number, py: number, ax: number, ay: number, bx: number, by: number): number => {
   const dx = bx - ax
   const dy = by - ay

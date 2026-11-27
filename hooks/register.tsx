@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Doc, Img, Op, Pt, Shape, Tool } from '../types'
-import { COLORS, describe, flatParts, hitTest, overlaySvg, pictureSvg, textNumber } from './draw'
+import { COLORS, describe, flatParts, hitTest, overlaySvg, pictureSvg, textNumber, translate } from './draw'
 
 type Engine = EngineInterface
 
@@ -38,12 +38,13 @@ const TOOLS: readonly (readonly [Tool, string, string])[] = [
   ['text', 'Text', 't'],
   ['pin', 'Pin', 'n'],
   ['erase', 'Erase', 'x'],
+  ['move', 'Move', 'v'],
 ]
 // The cell size assumed until the calibration drag measures it.
 const GUESS = 8
 type Layer = { n: number; drawn: number }
 const HINT =
-  'Click the picture to give it the keyboard: P pen · H highlight · L line · A arrow · R box · E ellipse · T text · N pin · X erase · 1-8 colour · [ ] size · ⌘Z undo · ⇧⌘Z redo'
+  'Click the picture to give it the keyboard: P pen · H highlight · L line · A arrow · R box · E ellipse · T text · N pin · X erase · V move · 1-8 colour · [ ] size · ⌘Z undo · ⇧⌘Z redo'
 
 // Kept here and not in $.state so typing redraws nothing; a reload loses them.
 const previews = new Map<string, string>()
@@ -135,13 +136,16 @@ const grab = async ($: Engine, kind: 'clip' | 'shot'): Promise<string> => {
   return addPaths($, [path])
 }
 
-const applyOp = (shapes: readonly Shape[], op: Op): Shape[] =>
-  op.t === 'add'
-    ? [...shapes, op.shape]
-    : shapes.filter(s => !op.items.some(item => item.shape.id === s.id))
+const applyOp = (shapes: readonly Shape[], op: Op): Shape[] => {
+  if (op.t === 'add') return [...shapes, op.shape]
+  if (op.t === 'move') return shapes.map(s => (s.id === op.id ? translate(s, op.dx, op.dy) : s))
+
+  return shapes.filter(s => !op.items.some(item => item.shape.id === s.id))
+}
 
 const revertOp = (shapes: readonly Shape[], op: Op): Shape[] => {
   if (op.t === 'add') return shapes.filter(s => s.id !== op.shape.id)
+  if (op.t === 'move') return shapes.map(s => (s.id === op.id ? translate(s, -op.dx, -op.dy) : s))
   const out = [...shapes]
   for (const item of [...op.items].sort((a, b) => a.i - b.i)) {
     out.splice(Math.min(item.i, out.length), 0, item.shape)
@@ -286,6 +290,17 @@ const gesture = async ($: Engine, raw: unknown, layer: Layer, size: string): Pro
         const n = 1 + Math.max(0, ...img.shapes.map(s => (s.kind === 'pin' ? s.n : 0)))
         shape = { ...base, kind: 'pin', at: b, text: '', n }
         break
+      }
+      case 'move': {
+        // The shape under where the drag began goes where it ended; a click
+        // alone picks a text or pin, so its field under the picture is marked.
+        const found = img.shapes[hitTest(img.shapes, a, img.pw, img.ph)]
+        if (found === undefined) return { img }
+        const isNoted = found.kind === 'text' || found.kind === 'pin'
+        const picked = isNoted ? { focus: found.id } : {}
+        if (!isDrag) return { img, d: picked }
+
+        return { img: commit(img, { t: 'move', id: found.id, dx: b[0] - a[0], dy: b[1] - a[1] }), d: picked }
       }
       case 'erase': {
         const hit = new Set<number>()

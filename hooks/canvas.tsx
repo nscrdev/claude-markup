@@ -80,7 +80,7 @@ const Canvas: ClientModule<Props, number> = (props, surface) => {
           borderColor={color}
         />,
       )
-    } else if (tool === 'line' || tool === 'arrow') {
+    } else if (tool === 'line' || tool === 'arrow' || tool === 'move') {
       const span = Math.hypot(last[0] - first[0], (last[1] - first[1]) * ROW)
       const count = Math.max(1, Math.min(70, Math.round(span)))
       for (let i = 0; i <= count; i++) {

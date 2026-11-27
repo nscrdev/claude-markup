@@ -57,5 +57,15 @@ test('a pen stroke and a pin land on the picture, and a pin gets a note field', 
   await ui.pointer({ type: 'up', x: 2, y: 1, button: 'left', in: 'canvas' })
   expect(await ui.find({ key: 'note-2' })).toBeDefined()
   expect((await ui.find({ key: 'tab-1-1' }))?.text).toBe('a.png · 2')
+
+  // Moving the pin keeps both shapes, and is one step to undo.
+  await ui.press({ key: 'tool-move' })
+  await ui.pointer({ type: 'down', x: 2, y: 1, button: 'left', in: 'canvas' })
+  await ui.pointer({ type: 'up', x: 30, y: 10, button: 'left', in: 'canvas' })
+  expect((await ui.find({ key: 'tab-1-1' }))?.text).toBe('a.png · 2')
+  await ui.press({ key: 'undo' })
+  expect((await ui.find({ key: 'tab-1-1' }))?.text).toBe('a.png · 2')
+  await ui.press({ key: 'undo' })
+  expect((await ui.find({ key: 'tab-1-1' }))?.text).toBe('a.png · 1')
   await ui.unmount()
 })
