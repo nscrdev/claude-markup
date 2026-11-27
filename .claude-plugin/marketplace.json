@@ -1,0 +1,5 @@
+{
+  "name": "claude-markup",
+  "owner": { "name": "nscrdev" },
+  "plugins": [{ "name": "markup", "source": "./" }]
+}
