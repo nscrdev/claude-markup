@@ -344,7 +344,7 @@ canvas.addEventListener('pointerdown', e => {
   // The canvas takes the keyboard itself, so an editor opened below keeps it.
   e.preventDefault(); closeEdit(true); canvas.focus({ preventScroll: true })
   const [sx, sy] = local(e), p = toImage(d, sx, sy)
-  canvas.setPointerCapture(e.pointerId)
+  try { canvas.setPointerCapture(e.pointerId) } catch {}
   if (e.button === 1 || isSpace || e.button === 2) { drag = { kind: 'pan', sx, sy, x: d.view.x, y: d.view.y }; canvas.style.cursor = 'grabbing'; return }
   if (e.button !== 0) return
   const base = { id: d.nextId, color, size }
@@ -399,6 +399,10 @@ function endDrag() {
 canvas.addEventListener('pointerup', endDrag)
 canvas.addEventListener('pointercancel', endDrag)
 canvas.addEventListener('contextmenu', e => e.preventDefault())
+// The middle button pans, as holding Space does: its own behaviours (the
+// autoscroll compass, opening links, pasting on some systems) are switched off.
+canvas.addEventListener('mousedown', e => { if (e.button === 1) e.preventDefault() })
+canvas.addEventListener('auxclick', e => e.preventDefault())
 canvas.addEventListener('dblclick', e => {
   const d = doc(); if (!d) return
   const s = hit(d, toImage(d, ...local(e)))
