@@ -117,6 +117,11 @@ const params = new URLSearchParams(location.search)
 const TOKEN = params.get('t') || ''
 const SESSION = params.get('s') || 'any'
 const $ = id => document.getElementById(id)
+// Shortcut hints read as ⌘ on a Mac and as Ctrl elsewhere; the keys
+// themselves take either.
+const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
+const keys = t => MAC ? t : t.replace(/⇧⌘/g, 'Ctrl+Shift+').replace(/⌘↵/g, 'Ctrl+Enter').replace(/⌘/g, 'Ctrl+')
+if (!MAC) document.querySelectorAll('[title]').forEach(el => { el.title = keys(el.title) })
 // Every call names this chat's canvas, so each chat sees its own images.
 const api = (path, init = {}) => fetch(path + (path.includes('?') ? '&' : '?') + 's=' + encodeURIComponent(SESSION), { ...init, headers: { 'X-Token': TOKEN, ...(init.headers || {}) } })
 
@@ -473,7 +478,7 @@ function renderTabs() {
   }
   const cur = images.find(x => x.id === active)
   const before = cur && cur.before && images.find(x => x.path === cur.before), after = cur && images.find(x => x.before === cur.path)
-  const chip = (text, title, fn, off) => { const b = document.createElement('button'); b.className = 'chip'; b.textContent = text; b.title = title; b.onclick = fn; b.disabled = !!off; box.append(b) }
+  const chip = (text, title, fn, off) => { const b = document.createElement('button'); b.className = 'chip'; b.textContent = text; b.title = keys(title); b.onclick = fn; b.disabled = !!off; box.append(b) }
   if (before) chip('◀ Before', 'Show the earlier version', () => activate(before.id))
   if (after) chip('After ▶', 'Show the newer version', () => activate(after.id))
   chip('+ Add image', 'Choose image files to mark up', () => $('pick').click())

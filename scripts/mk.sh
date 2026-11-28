@@ -29,5 +29,7 @@ case "$cmd" in
     mkdir -p "$2"
     nohup python3 "$1" "$2" >/dev/null 2>&1 &
     ;;
+  rm)
+    rm -f "$1" ;;
   *) exit 64 ;;
 esac

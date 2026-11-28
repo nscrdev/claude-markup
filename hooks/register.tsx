@@ -9,27 +9,46 @@ import type { EngineInterface, Register } from 'claude-code'
 type Engine = EngineInterface
 type Server = { port: number; token: string }
 // What scripts/server.py calls itself: a server of another version is replaced.
-const VERSION = 4
+const VERSION = 5
 
 const session = atom({ plugin: 'markup', key: 'session' } as const, '')
 
+let onWindows: boolean | undefined
+const isWindows = async ($: Engine): Promise<boolean> => {
+  onWindows ??= (await $.session.info()).platform === 'windows'
+
+  return onWindows
+}
+
 let dataDir: string | undefined
 const home = async ($: Engine): Promise<string> => {
-  dataDir ??= `${(await $.env.get('HOME')) ?? '/tmp'}/.claude/markup`
+  if (dataDir !== undefined) return dataDir
+  // Windows has no HOME of its own unless a shell such as Git Bash sets one.
+  const base = (await isWindows($))
+    ? ((await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME')) ?? 'C:/Temp').replace(/\\/g, '/')
+    : ((await $.env.get('HOME')) ?? '/tmp')
+  dataDir = `${base}/.claude/markup`
 
   return dataDir
 }
 
-const helper = ($: Engine, args: readonly string[], stdin?: string) =>
-  $.process.run(['/bin/sh', `${$.plugin.root}/scripts/mk.sh`, ...args], {
-    timeoutMs: 120000,
-    ...(stdin === undefined ? {} : { stdin }),
-  })
+// scripts/mk.sh on macOS, scripts/mk.ps1 (Windows PowerShell) on Windows:
+// the same commands, each in the platform's own terms.
+const helper = async ($: Engine, args: readonly string[], stdin?: string) =>
+  $.process.run(
+    (await isWindows($))
+      ? ['powershell.exe', '-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-File', `${$.plugin.root}/scripts/mk.ps1`, ...args]
+      : ['/bin/sh', `${$.plugin.root}/scripts/mk.sh`, ...args],
+    {
+      timeoutMs: 120000,
+      ...(stdin === undefined ? {} : { stdin }),
+    },
+  )
 
-const curl = ($: Engine, srv: Server, path: string, body?: unknown) =>
+const curl = async ($: Engine, srv: Server, path: string, body?: unknown) =>
   $.process.run(
     [
-      'curl',
+      (await isWindows($)) ? 'curl.exe' : 'curl',
       '-s',
       '-m',
       body === undefined ? '2' : '30',
@@ -109,7 +128,7 @@ const drain = async ($: Engine): Promise<void> => {
     for (const file of waiting.sort((a, b) => a.name.localeCompare(b.name))) {
       const path = `${dir}/${file.name}`
       const sent = parse(await $.fs.read(path))
-      await $.process.run(['rm', '-f', path])
+      await helper($, ['rm', path])
       if (typeof sent.text !== 'string' || sent.text === '') continue
       if (sent.mode === 'fill') await $.prompt.fill({ text: sent.text, mode: 'append' })
       else await $.prompt.submit({ text: sent.text, asUser: true })
@@ -150,7 +169,7 @@ const open = async ($: Engine, paths: readonly string[], replaces?: string): Pro
   return { text, url: pageUrl(srv, key), isShown: srv.pages > 0 }
 }
 
-const DOWN = 'Markup could not start its canvas server (it needs python3).'
+const DOWN = 'Markup could not start its canvas server (it needs Python 3: python3 on macOS; py, python3 or python on Windows).'
 
 // A mod cannot open the browser pane itself, so Claude is asked to.
 const show = ($: Engine, opened: Opened): string => {
@@ -172,7 +191,9 @@ const grab = async ($: Engine, kind: 'clip' | 'shot'): Promise<string> => {
   if (ran.exitCode !== 0 || path === '') {
     return kind === 'clip'
       ? 'The clipboard holds no image.'
-      : 'No screenshot was taken (cancelled, or the app lacks Screen Recording permission).'
+      : (await isWindows($))
+        ? 'No screenshot was taken (the snip was cancelled or timed out).'
+        : 'No screenshot was taken (cancelled, or the app lacks Screen Recording permission).'
   }
   const opened = await open($, [path])
 
