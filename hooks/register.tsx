@@ -200,6 +200,22 @@ const grab = async ($: Engine, kind: 'clip' | 'shot'): Promise<string> => {
   return opened === undefined ? DOWN : show($, opened)
 }
 
+type Block = { type?: unknown; text?: unknown; source?: { type?: unknown; media_type?: unknown; data?: unknown } }
+
+/** The images of a `/markup` command's row, as base64; none for any other row. */
+const markupImages = (content: unknown): { mediaType: string; data: string }[] => {
+  if (!Array.isArray(content)) return []
+  const blocks = content as Block[]
+  const isMarkup = blocks.some(b => b.type === 'text' && typeof b.text === 'string' && b.text.includes('<command-name>/markup</command-name>'))
+  if (!isMarkup) return []
+
+  return blocks.flatMap(b =>
+    b.type === 'image' && b.source?.type === 'base64' && typeof b.source.data === 'string'
+      ? [{ mediaType: typeof b.source.media_type === 'string' ? b.source.media_type : 'image/png', data: b.source.data }]
+      : [],
+  )
+}
+
 const splitArgs = (args: string): string[] =>
   [...args.matchAll(/"([^"]+)"|'([^']+)'|((?:\\.|\S)+)/g)].map(m =>
     (m[1] ?? m[2] ?? m[3] ?? '').replace(/\\(.)/g, '$1'),
@@ -305,12 +321,36 @@ export const register: Register = on => {
     return { result: count === 0 ? 'No mark of that number is open in Markup.' : `Marked ${count} mark${count === 1 ? '' : 's'} in Markup.` }
   })
 
-  // An image sent with `/markup`, or with the one word "markup", lands on the canvas.
+  // An image sent with `/markup` lands on the canvas from the command's own
+  // row: the app keeps the image there, beside the command's name, and
+  // `prompt.submit` does not reach it for a command the mod answers itself.
+  on('session.append', { door: 'command' }, async ($, e, next) => {
+    const stored = await next(e)
+    const images = e.agentId === undefined ? markupImages(e.message.content) : []
+    if (images.length > 0) {
+      // Saved after the row is kept, so the transcript never waits on it. The
+      // command has already asked for the canvas to be shown.
+      void (async () => {
+        const dir = await home($)
+        const saved: string[] = []
+        for (const [i, image] of images.entries()) {
+          const out = `${dir}/inbox/chat-${Date.now()}-${i}.${image.mediaType.split('/')[1] ?? 'png'}`
+          if ((await helper($, ['b64', out, 'write'], image.data)).exitCode === 0) saved.push(out)
+        }
+        if (saved.length > 0) await open($, saved)
+      })()
+    }
+
+    return stored
+  })
+
+  // An image sent with the one word "markup" lands on the canvas, and the
+  // word goes no further.
   on('prompt.submit', async ($, e, next) => {
     const images = (e.attachments ?? []).filter(a => a.type === 'image')
-    if (images.length === 0 || e.isMeta === true) return next(e)
+    if (images.length === 0 || e.isMeta === true || e.command !== undefined) return next(e)
     const isWord = /^mark ?up$/i.test(e.text.trim())
-    if (!isWord && e.command?.name !== 'markup') return next(e)
+    if (!isWord) return next(e)
     const dir = await home($)
     const saved: string[] = []
     for (const [i, image] of images.entries()) {
@@ -322,16 +362,18 @@ export const register: Register = on => {
       for (;;) {
         const media = await $.prompt.media({ id, ...(offset === undefined ? {} : { offset }) })
         if (media.base64 === undefined) break
-        await helper($, ['b64', out, mode], media.base64)
+        if ((await helper($, ['b64', out, mode], media.base64)).exitCode !== 0) {
+          mode = 'failed'
+          break
+        }
         mode = 'append'
         if (media.next === undefined) break
         offset = media.next
       }
       if (mode === 'append') saved.push(out)
     }
-    if (saved.length === 0) return isWord ? { drop: 'Markup could not read the image.' } : next(e)
+    if (saved.length === 0) return { drop: 'Markup could not read the image.' }
     const opened = await open($, saved)
-    if (!isWord) return next(e)
 
     return { drop: opened === undefined ? DOWN : show($, opened) }
   })
