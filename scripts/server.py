@@ -39,7 +39,7 @@ OTHER_TYPES = (".heic", ".heif", ".tif", ".tiff", ".bmp")
 IDLE_SECONDS = 24 * 3600
 # Bumped when the page or this file changes what they say to each other, so a
 # newer mod replaces a server an older one left running.
-VERSION = 4
+VERSION = 5
 
 lock = threading.Lock()
 # Each chat has a canvas of its own: its open images, Claude's verdicts on
@@ -89,6 +89,12 @@ def plain(text):
     return "".join(" " if c in "\u202f\u00a0\u2009" else c for c in str(text))
 
 
+def same(path):
+    """A path spelled so two spellings of one file compare equal: on Windows
+    `C:/a/b.png` and `c:\\a\\b.png` are the same file."""
+    return os.path.normcase(os.path.normpath(plain(path)))
+
+
 def find(path):
     """The file meant by `path`, allowing for those spaces."""
     if os.path.exists(path):
@@ -121,10 +127,8 @@ def add_path(key, path, before=None):
     if ext in OTHER_TYPES:
         # A format the page cannot draw: a PNG copy stands in for it.
         file = os.path.join(DATA, "cache", "%s-%d.png" % (ident, int(stat.st_mtime)))
-        if not os.path.exists(file):
-            done = subprocess.run(["sips", "-s", "format", "png", path, "--out", file], capture_output=True)
-            if done.returncode != 0:
-                return None
+        if not os.path.exists(file) and not to_png(path, file):
+            return None
     with lock:
         mine = space(key)
         images = mine["images"]
@@ -149,10 +153,59 @@ CLIP_IMAGE = [
     "-e", "close access f", "-e", "end run",
 ]
 
+# Windows PowerShell 5.1 ships with every Windows and has System.Drawing and
+# the clipboard; paths reach it in the environment, never in the script text.
+WIN_TO_PNG = (
+    "Add-Type -AssemblyName System.Drawing;"
+    "$i = [System.Drawing.Image]::FromFile($env:MK_IN);"
+    "try { $i.Save($env:MK_OUT, [System.Drawing.Imaging.ImageFormat]::Png) } finally { $i.Dispose() }"
+)
+WIN_CLIP = (
+    "Add-Type -AssemblyName System.Windows.Forms, System.Drawing;"
+    "$c = [System.Windows.Forms.Clipboard];"
+    "if ($c::ContainsImage()) { $i = $c::GetImage(); $i.Save($env:MK_OUT, [System.Drawing.Imaging.ImageFormat]::Png); $i.Dispose(); 'image' }"
+    "elseif ($c::ContainsFileDropList()) { $c::GetFileDropList() | Select-Object -First 1 }"
+    "else { exit 4 }"
+)
+
+
+def powershell(script, **env):
+    """Runs a Windows PowerShell script with no window; its result."""
+    return subprocess.run(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-STA", "-ExecutionPolicy", "Bypass", "-Command", script],
+        capture_output=True, text=True, env={**os.environ, **env},
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+
+
+def to_png(path, out):
+    """Writes a PNG copy of an image the page cannot draw; True if it worked."""
+    try:
+        if sys.platform == "darwin":
+            done = subprocess.run(["sips", "-s", "format", "png", path, "--out", out], capture_output=True)
+        elif os.name == "nt":
+            done = powershell(WIN_TO_PNG, MK_IN=path, MK_OUT=out)
+        else:
+            from PIL import Image  # optional elsewhere
+
+            Image.open(path).save(out, "PNG")
+            return True
+    except (OSError, ImportError):
+        return False
+    return done.returncode == 0 and os.path.exists(out)
+
 
 def from_clipboard(key):
     """Opens what the clipboard holds: a picture, or a copied image file."""
     out = os.path.join(DATA, "inbox", "clipboard-%s.png" % time.strftime("%Y%m%d-%H%M%S"))
+    if os.name == "nt":
+        got = powershell(WIN_CLIP, MK_OUT=out)
+        said = got.stdout.strip()
+        if got.returncode != 0 or not said:
+            return None
+        return add_path(key, out if said == "image" else said)
+    if sys.platform != "darwin":
+        return None
     if subprocess.run(CLIP_IMAGE + [out], capture_output=True).returncode == 0 and os.path.getsize(out) > 0:
         return add_path(key, out)
     if os.path.exists(out):
@@ -281,7 +334,7 @@ class Handler(BaseHTTPRequestHandler):
                 mine["rev"] += 1
                 verdicts = mine["verdicts"]
                 for one in mine["images"]:
-                    if data.get("image") and plain(data["image"]) not in (plain(one["path"]), plain(one["name"])):
+                    if data.get("image") and same(data["image"]) not in (same(one["path"]), same(one["name"])):
                         continue
                     for mark in data.get("marks") or []:
                         if isinstance(mark, dict) and isinstance(mark.get("mark"), int) and mark.get("status") in ("working", "done", "skipped"):
@@ -350,9 +403,11 @@ def bind():
 def main():
     try:
         os.setsid()  # outlives the shell that started it
-    except OSError:
+    except (OSError, AttributeError):  # Windows has no setsid: the launcher detaches it
         pass
-    ThreadingHTTPServer.allow_reuse_address = True
+    # On Windows SO_REUSEADDR lets a second server take a port already in use,
+    # so there the old server is asked to quit and the port is bound plainly.
+    ThreadingHTTPServer.allow_reuse_address = os.name != "nt"
     server = bind()
     server.daemon_threads = True
     info = INFO
