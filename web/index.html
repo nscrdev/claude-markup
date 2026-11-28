@@ -6,16 +6,16 @@
 <title>Markup</title>
 <style>
   :root {
-    color-scheme: dark light;
+    color-scheme: dark;
     --bg: #17181a; --panel: #202124; --raised: #2b2d31; --line: #37393e;
     --text: #e9eaec; --dim: #9a9da3; --accent: #4c8dff; --accent-text: #fff;
     --canvas: #0f1011; --danger: #ff5a52; --ok: #34c759; --warn: #ff9500;
   }
-  @media (prefers-color-scheme: light) {
-    :root {
-      --bg: #f3f3f4; --panel: #ffffff; --raised: #eeeef0; --line: #dcdde0;
-      --text: #1c1d1f; --dim: #6b6e75; --canvas: #e4e5e7;
-    }
+  /* Dark whatever the system says; light only when the address asks (&theme=light). */
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --bg: #f3f3f4; --panel: #ffffff; --raised: #eeeef0; --line: #dcdde0;
+    --text: #1c1d1f; --dim: #6b6e75; --canvas: #e4e5e7;
   }
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
@@ -116,6 +116,7 @@
 const params = new URLSearchParams(location.search)
 const TOKEN = params.get('t') || ''
 const SESSION = params.get('s') || 'any'
+if (params.get('theme') === 'light') document.documentElement.dataset.theme = 'light'
 const $ = id => document.getElementById(id)
 // Shortcut hints read as ⌘ on a Mac and as Ctrl elsewhere; the keys
 // themselves take either.
